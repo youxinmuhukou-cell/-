@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>警視庁システム</title>
+<style>
+body { background-color:#1a1a2e; color:#fff; font-family:"MS Gothic",monospace; display:flex; justify-content:center; align-items:flex-start; min-height:100vh; padding-top:20px; }
+.login-box, .dashboard { background-color:#2e2e3e; padding:20px; border:2px solid #444; border-radius:10px; width:90%; max-width:700px; text-align:center; display:flex; flex-direction:column; }
+.login-box input { width:95%; padding:10px; margin:10px 0; font-family:monospace; font-size:16px; }
+.login-box button, .tab, .respond, .map-btn { padding:10px 20px; background-color:#ff4d4d; border:none; color:#fff; font-weight:bold; cursor:pointer; margin:5px; font-size:16px; }
+.login-box button:hover, .tab:hover, .respond:hover, .map-btn:hover { background-color:#ff1a1a; }
+.tabs { display:flex; justify-content:center; flex-wrap:wrap; margin-top:20px; }
+.tab.active { background-color:#ff4d4d; }
+.tab-content { margin-top:20px; text-align:center; max-height:500px; overflow-y:auto; }
+.incident { background-color:#2e2e3e; margin:10px auto; padding:10px; border:1px solid #444; border-radius:5px; width:95%; cursor:pointer; transition:0.3s; }
+.incident:hover { background-color:#44445e; }
+.incident-details { margin-top:5px; font-size:14px; color:#aaa; display:none; text-align:left; }
+.reports div { margin-left:10px; font-size:14px; color:#0f0; }
+.map-container { margin-top:5px; }
+.footer-note { font-size:12px; color:#aaa; text-align:center; margin-top:20px; }
+
+@media screen and (max-width:600px){
+  .login-box, .dashboard { width:95%; }
+  .incident-details { font-size:14px; }
+}
+</style>
+</head>
+<body>
+
+<div class="login-box" id="loginBox">
+  <h2>警視庁システム ログイン</h2>
+  <input type="text" placeholder="ユーザーID" id="userid"><br>
+  <input type="password" placeholder="パスワード" id="password"><br>
+  <button id="loginBtn">ログイン</button>
+  <div class="footer-note">※未登録ユーザーは警察署にお問い合わせください</div>
+</div>
+
+<div class="dashboard" id="dashboard" style="display:none; flex-direction:column;">
+  <h2>警視庁システム ダッシュボード</h2>
+  <div class="tabs">
+    <div class="tab active" data-tab="home">ホーム</div>
+    <div class="tab" data-tab="reports">通報</div>
+  </div>
+
+  <div class="tab-content" id="home">
+    <p>警視庁ダッシュボードへようこそ。</p>
+  </div>
+  <div class="tab-content" id="reports" style="display:none;">
+    <div>
+      種類フィルタ:
+      <select id="filterType">
+        <option value="">全種類</option>
+      </select>
+      ソート:
+      <select id="sortOrder">
+        <option value="newest">新しい順</option>
+        <option value="oldest">古い順</option>
+      </select>
+    </div>
+    <div id="incident-list"></div>
+  </div>
+  <div class="footer-note">© 警視庁システム</div>
+</div>
+
+<script>
+// ユーザー
+const USERS = [{ userid:"YUSHIN", password:"29290622"}];
+
+// 事案タイプと場所
+const types=[
+"路上での喧嘩","不審物","車上荒らし","迷子","ひったくり","騒音トラブル",
+"放火未遂","自転車盗難","不法投棄","不審者","交通事故","落書き",
+"騒動","不審電話","窃盗","動物迷子","怪我人","暴力事件","薬物使用",
+"詐欺","ストーカー","無断駐車","騒音苦情","盗難未遂","器物損壊","不審者",
+"車両逃走"
+];
+const locations=[
+"西葛西2-1","春江町2-34-5","東葛西3-7-1","船堀1-12-8","南葛西4-3-9",
+"北葛西2-7-11","上一色3-10-5","西一之江2-15-3","東瑞江4-22-9",
+"瑞江1丁目（春江小学校付近）","西葛西5-2-4","東葛西6-1-7","南葛西1-9-3",
+"北葛西3-11-8","上一色4-12-5","西一之江3-7-6","東瑞江2-8-9","瑞江2丁目3-5",
+"西葛西1-4-2","南葛西5-12-3","北葛西1-3-5","上一色2-6-7","西一之江1-8-4",
+"東瑞江1-10-3","瑞江3丁目5-6"
+];
+
+// 服装・ナンバー情報
+const clothingOptions = [
+  "黒い上着、青い帽子","赤いジャケット、白い帽子","青いパーカー、黒ズボン",
+  "緑のコート、茶色帽子","黄色ジャンパー、デニムパンツ","灰色スーツ、黒靴",
+  "オレンジパーカー、黒キャップ","水色ジャケット、白スニーカー","茶色コート、赤マフラー",
+  "紫のパーカー、黒ズボン","ピンクジャンパー、白スニーカー","青いスーツ、赤ネクタイ",
+  "黒コート、灰色マフラー","赤いパーカー、黒ズボン","緑ジャンパー、白キャップ",
+  "黄色ジャケット、青ズボン","灰色パーカー、黒帽子","オレンジコート、白靴",
+  "水色ジャンパー、黒ズボン","茶色ジャケット、赤帽子","紫コート、白マフラー",
+  "ピンクパーカー、黒ズボン","黒スーツ、青ネクタイ","赤コート、白マフラー",
+  "青ジャケット、黒ズボン","緑パーカー、赤帽子","黄色コート、黒靴",
+  "灰色ジャケット、青ズボン","オレンジジャンパー、白帽子"
+];
+const vehicleNumbers = [
+  "品川301あ12-34","足立500ね56-78","江東800と90-12","川崎501う34-56",
+  "横浜301さ78-90","杉並300い12-34","渋谷500き56-78","世田谷800く90-12",
+  "墨田301け34-56","葛飾300こ78-90","板橋500さ12-34","練馬800し56-78",
+  "新宿301す90-12","台東300せ34-56","中央500そ78-90","港800た12-34",
+  "江戸川301ち56-78","豊島300つ90-12","目黒500て34-56","中野800と78-90",
+  "大田301な12-34","品川500に56-78","足立800ぬ90-12","江東301ね34-56",
+  "川崎300の78-90","横浜500は12-34","杉並800ひ56-78","渋谷301ふ90-12",
+  "世田谷300へ34-56","墨田500ほ78-90"
+];
+const clothingApplicableTypes = [
+  "不審者","路上での喧嘩","騒音トラブル","車上荒らし","ひったくり",
+  "暴力事件","放火未遂","窃盗","器物損壊","交通事故"
+];
+
+// ログイン
+document.getElementById('loginBtn').addEventListener('click', ()=>{
+  const userid=document.getElementById('userid').value;
+  const password=document.getElementById('password').value;
+  const user = USERS.find(u=>u.userid===userid && u.password===password);
+  if(user){
+    document.getElementById('loginBox').style.display='none';
+    document.getElementById('dashboard').style.display='flex';
+    initDashboard();
+  }else{alert('ユーザーIDまたはパスワードが間違っています。');}
+});
+
+// ダッシュボード
+function initDashboard(){
+  const tabs = document.querySelectorAll('.tab');
+  const tabContents = { home: document.getElementById('home'), reports: document.getElementById('reports') };
+  tabs.forEach(tab=>{
+    tab.addEventListener('click',()=>{
+      tabs.forEach(t=>t.classList.remove('active'));
+      tab.classList.add('active');
+      Object.keys(tabContents).forEach(k=>tabContents[k].style.display=(k===tab.dataset.tab)?'block':'none');
+    });
+  });
+
+  const filterType=document.getElementById('filterType');
+  const sortOrder=document.getElementById('sortOrder');
+  const incidentList=document.getElementById('incident-list');
+
+  const uniqueTypes=[...new Set(types)];
+  uniqueTypes.forEach(t=>{
+    const opt=document.createElement('option'); opt.value=t; opt.textContent=t; filterType.appendChild(opt);
+  });
+
+  function renderIncident(incident){
+    const div=document.createElement('div');
+    div.classList.add('incident');
+    div.innerHTML=`<strong>[${incident.time}] ${incident.type} - ${incident.location}</strong>
+      <div class="incident-details">
+        ${incident.description}<br>
+        <button class="map-btn">地図表示</button>
+        <div class="map-container"></div>
+        <div class="reports"></div>
+        <button class="respond">対応</button>
+      </div>`;
+    const details=div.querySelector('.incident-details');
+    div.addEventListener('click',()=>{ details.style.display=details.style.display==='none'?'block':'none'; });
+    div.querySelector('.map-btn').addEventListener('click',(e)=>{
+      e.stopPropagation();
+      const mapDiv=div.querySelector('.map-container');
+      mapDiv.innerHTML=`<iframe width="100%" height="200" style="border:0" loading="lazy" src="https://maps.google.com/maps?q=${encodeURIComponent(incident.location)}&output=embed"></iframe>`;
+    });
+    div.querySelector('.respond').addEventListener('click',(e)=>{
+      e.stopPropagation();
+      const reportsDiv=div.querySelector('.reports');
+      const now=new Date();
+      const time=now.getHours()+":"+now.getMinutes();
+      let reportText=`[${time}] 機捜201対応 - ${incident.location}`;
+      incident.reports.push(reportText);
+      const reportEl=document.createElement('div'); reportEl.textContent=reportText; reportsDiv.appendChild(reportEl);
+      if(incident.clothing){
+        const clothingEl=document.createElement('div'); clothingEl.textContent=`服装: ${incident.clothing}`; reportsDiv.appendChild(clothingEl);
+      }
+      if(incident.vehicleNumber){
+        const numEl=document.createElement('div'); numEl.textContent=`ナンバー: ${incident.vehicleNumber}`; reportsDiv.appendChild(numEl);
+      }
+    });
+    incidentList.prepend(div);
+  }
+
+  function updateList(){
+    const type=filterType.value;
+    const order=sortOrder.value;
+    const incidents = Array.from(incidentList.children);
+    let filtered = incidents.filter(div=>{
+      const text = div.querySelector('strong').textContent;
+      return !type || text.includes(type);
+    });
+    if(order==='oldest') filtered = filtered.reverse();
+    incidentList.innerHTML='';
+    filtered.forEach(div=>incidentList.appendChild(div));
+  }
+
+  filterType.addEventListener('change',updateList);
+  sortOrder.addEventListener('change',updateList);
+
+  function scheduleRandomIncident(){
+    const type = types[Math.floor(Math.random()*types.length)];
+    const location = locations[Math.floor(Math.random()*locations.length)];
+    const now = new Date();
+    const time = now.getHours()+":"+now.getMinutes();
+    const clothing = clothingApplicableTypes.includes(type)
+                      ? clothingOptions[Math.floor(Math.random()*clothingOptions.length)]
+                      : null;
+    const vehicleNumber = (type==="車両逃走")
+                          ? vehicleNumbers[Math.floor(Math.random()*vehicleNumbers.length)]
+                          : null;
+    const incident = {
+      type,
+      location,
+      description: `${type}が発生`,
+      time,
+      reports: [],
+      clothing,
+      vehicleNumber
+    };
+    renderIncident(incident);
+    const delay = Math.floor(Math.random()*(300000-30000+1))+30000;
+    setTimeout(scheduleRandomIncident, delay);
+  }
+
+  // 初期は通報なし
+  scheduleRandomIncident();
+}
+</script>
+
+</body>
+</html>
